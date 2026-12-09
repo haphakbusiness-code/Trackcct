@@ -1,0 +1,404 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  trainer
+  facilitator
+  church_leader
+  field_collector
+  country_me_focal
+  regional_validator
+}
+
+enum ValidationStatus {
+  draft
+  submitted
+  changes_requested
+  country_validated
+  regional_validated
+}
+
+enum Gender {
+  male
+  female
+}
+
+enum LocationType {
+  rural
+  urban
+}
+
+enum AffiliationType {
+  denomination
+  network
+  tto
+  none
+}
+
+enum TtoLevel {
+  local_district
+  national
+  regional
+}
+
+enum ReachIndicator {
+  gri2_direct
+  gri3_indirect
+}
+
+model User {
+  id           String             @id @default(cuid())
+  email        String             @unique
+  displayName  String
+  role         Role
+  passwordHash String?
+  isActive     Boolean            @default(true)
+  churchIds    String[]           @default([])
+  scopes       UserCountryScope[]
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+}
+
+model UserCountryScope {
+  userId      String
+  countryCode String
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, countryCode])
+  @@index([countryCode])
+}
+
+model Denomination {
+  id                       String           @id
+  countryCode              String
+  reportingDate            DateTime         @db.Date
+  name                     String
+  totalMemberChurches      Int              @default(0)
+  activeCctChurches        Int              @default(0)
+  fundedByTearfund         Boolean          @default(false)
+  selfFundedScaling        Boolean          @default(false)
+  yearBeganEngagement      Int?
+  trackProjectNumber       String?
+  notes                    String?
+  status                   ValidationStatus @default(draft)
+  createdById              String
+  validatedByCountryId     String?
+  validatedByRegionId      String?
+  version                  Int              @default(1)
+  deviceId                 String?
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
+
+  @@index([countryCode, reportingDate])
+  @@index([status])
+}
+
+model ChurchNetwork {
+  id                          String           @id
+  countryCode                 String
+  reportingDate               DateTime         @db.Date
+  name                        String
+  associatedDenominationsCount Int             @default(0)
+  activeDenominationsInCct    Int              @default(0)
+  activeChurchesInCct         Int              @default(0)
+  fundedByTearfund            Boolean          @default(false)
+  selfFundedScaling           Boolean          @default(false)
+  yearBeganEngagement         Int?
+  trackProjectNumber          String?
+  notes                       String?
+  status                      ValidationStatus @default(draft)
+  createdById                 String
+  validatedByCountryId        String?
+  validatedByRegionId         String?
+  version                     Int              @default(1)
+  deviceId                    String?
+  createdAt                   DateTime         @default(now())
+  updatedAt                   DateTime         @updatedAt
+
+  @@index([countryCode, reportingDate])
+  @@index([status])
+}
+
+model TheologicalOrg {
+  id                          String           @id
+  countryCode                 String
+  reportingDate               DateTime         @db.Date
+  name                        String
+  level                       TtoLevel
+  region                      String?
+  country                     String?
+  district                    String?
+  locationType                LocationType
+  annualStudentsCount         Int              @default(0)
+  cctTrainedStudentsCount     Int              @default(0)
+  churchesReachedByGraduates  Int              @default(0)
+  fundedByTearfund            Boolean          @default(false)
+  selfFundedScaling           Boolean          @default(false)
+  engagedIntegralMissionOnly  Boolean          @default(false)
+  teachesCctInCurriculum       Boolean          @default(false)
+  yearBeganEngagement         Int?
+  trackProjectNumber          String?
+  notes                       String?
+  status                      ValidationStatus @default(draft)
+  createdById                 String
+  validatedByCountryId        String?
+  validatedByRegionId         String?
+  version                     Int              @default(1)
+  deviceId                    String?
+  createdAt                   DateTime         @default(now())
+  updatedAt                   DateTime         @updatedAt
+
+  @@index([countryCode, reportingDate])
+  @@index([status])
+}
+
+model Church {
+  id                           String           @id
+  countryCode                  String
+  reportingDate                DateTime         @db.Date
+  name                         String
+  province                     String?
+  district                     String?
+  communityName                String?
+  locationType                 LocationType
+  estimatedMembership          Int              @default(0)
+  affiliationType              AffiliationType  @default(none)
+  affiliationId                String?
+  affiliationNameSnapshot      String?
+  activeWithTfSupport          Boolean          @default(false)
+  catalysedOrInfluencedByTf     Boolean          @default(false)
+  ccmpStageReached             String?
+  yearBeganEngagement          Int?
+  directParticipantsCount      Int              @default(0)
+  initiativesSummary           String?
+  widerCommunityBeneficiaries  Int              @default(0)
+  storyOfChangeUrl             String?
+  trackProjectNumber           String?
+  notes                        String?
+  ccmpStagesAndInitiatives     String[]         @default([])
+  status                       ValidationStatus @default(draft)
+  createdById                  String
+  validatedByCountryId         String?
+  validatedByRegionId          String?
+  version                      Int              @default(1)
+  deviceId                     String?
+  createdAt                    DateTime         @default(now())
+  updatedAt                    DateTime         @updatedAt
+
+  @@index([countryCode, reportingDate])
+  @@index([status])
+  @@index([affiliationType, affiliationId])
+}
+
+model TrainerFacilitator {
+  id                        String           @id
+  countryCode               String
+  reportingDate             DateTime         @db.Date
+  fullName                  String
+  gender                    Gender
+  mobilizedChurchesNames    String[]         @default([])
+  mobilizedChurchesCount    Int              @default(0)
+  affiliatedOrgType         String?
+  affiliationNameSnapshot   String?
+  roleType                  String
+  activeWithTfSupport       Boolean          @default(false)
+  catalysedByTf             Boolean          @default(false)
+  isActiveLast12Months      Boolean          @default(false)
+  yearBeganEngagement       Int?
+  otherCps                  Json?
+  otherThematicAreas        Json?
+  trackProjectNumber        String?
+  notes                     String?
+  status                    ValidationStatus @default(draft)
+  createdById               String
+  validatedByCountryId      String?
+  validatedByRegionId       String?
+  version                   Int              @default(1)
+  deviceId                  String?
+  createdAt                 DateTime         @default(now())
+  updatedAt                 DateTime         @updatedAt
+
+  @@index([countryCode, reportingDate])
+  @@index([status])
+}
+
+model ReachSamplingEntry {
+  id                    String           @id
+  countryCode           String
+  reportingDate         DateTime         @db.Date
+  reportingPeriodId     String?
+  indicatorType         ReachIndicator
+  churchId              String?
+  churchNameSnapshot    String?
+  facilitatorId         String?
+  facilitatorSnapshot   String?
+  groupLabel            String?
+  initiativeLabel       String?
+  male                  Int              @default(0)
+  female                Int              @default(0)
+  total                 Int              @default(0)
+  grossMale             Int?
+  grossFemale           Int?
+  overlapMale           Int              @default(0)
+  overlapFemale         Int              @default(0)
+  deduplicationMethod   String           @default("mutually_exclusive")
+  comments              String?
+  status                ValidationStatus @default(draft)
+  createdById           String
+  validatedByCountryId  String?
+  validatedByRegionId   String?
+  version               Int              @default(1)
+  deviceId              String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  @@index([countryCode, reportingDate])
+  @@index([status, indicatorType])
+}
+
+model ReportingPeriod {
+  id          String   @id
+  countryCode String
+  label       String
+  startDate   DateTime @db.Date
+  endDate     DateTime @db.Date
+  isLocked    Boolean  @default(false)
+  lockedById  String?
+  lockedAt    DateTime?
+  lockReason  String?
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([countryCode, startDate, endDate])
+}
+
+model BaselineMetric {
+  id             String   @id
+  countryCode    String
+  indicatorKey   String
+  value          Float    @default(0)
+  male           Int?
+  female         Int?
+  unit           String   @default("people")
+  baselineDate   DateTime @db.Date
+  periodLabel    String?
+  source         String?
+  notes          String?
+  createdById    String
+  version        Int      @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([countryCode, indicatorKey, baselineDate])
+}
+
+model TrainingSession {
+  id                    String           @id
+  countryCode           String
+  reportingDate         DateTime         @db.Date
+  topic                 String
+  trainerIds            String[]         @default([])
+  facilitatorIds        String[]         @default([])
+  participatingChurchIds String[]        @default([])
+  attendanceMale        Int              @default(0)
+  attendanceFemale      Int              @default(0)
+  notes                 String?
+  status                ValidationStatus @default(draft)
+  createdById           String
+  validatedByCountryId  String?
+  validatedByRegionId   String?
+  version               Int              @default(1)
+  deviceId              String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  @@index([countryCode, reportingDate])
+  @@index([status])
+}
+
+model FacilitationActivity {
+  id                    String           @id
+  countryCode           String
+  reportingDate         DateTime         @db.Date
+  churchId              String?
+  facilitatorId         String?
+  activityType          String
+  description           String?
+  groupIds              String[]         @default([])
+  initiativeIds         String[]         @default([])
+  status                ValidationStatus @default(draft)
+  createdById           String
+  validatedByCountryId  String?
+  validatedByRegionId   String?
+  version               Int              @default(1)
+  deviceId              String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  @@index([countryCode, reportingDate])
+  @@index([status])
+}
+
+model ParticipantGroup {
+  id                    String           @id
+  countryCode           String
+  reportingDate         DateTime         @db.Date
+  churchId              String?
+  name                  String
+  groupType             String?
+  initiativeId          String?
+  notes                 String?
+  status                ValidationStatus @default(draft)
+  createdById           String
+  validatedByCountryId  String?
+  validatedByRegionId   String?
+  version               Int              @default(1)
+  deviceId              String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  @@index([countryCode, reportingDate])
+  @@index([status])
+}
+
+model Initiative {
+  id                    String           @id
+  countryCode           String
+  reportingDate         DateTime         @db.Date
+  churchId              String?
+  name                  String
+  description           String?
+  status                ValidationStatus @default(draft)
+  createdById           String
+  validatedByCountryId  String?
+  validatedByRegionId   String?
+  version               Int              @default(1)
+  deviceId              String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  @@index([countryCode, reportingDate])
+  @@index([status])
+}
+
+model AuditLog {
+  id          String   @id
+  actorId     String
+  actorName   String
+  action      String
+  entityType  String
+  entityId    String
+  countryCode String?
+  comment     String?
+  changedFields Json?
+  createdAt   DateTime @default(now())
+
+  @@index([entityType, entityId, createdAt])
+  @@index([countryCode, createdAt])
+}

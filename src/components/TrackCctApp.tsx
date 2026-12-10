@@ -936,6 +936,8 @@ function registrationErrorMessage(code: string, t: ReturnType<typeof getMessages
     case 'invalid_invite_code': return t.invalidRegistrationCode;
     case 'email_exists': return t.emailAlreadyRegistered;
     case 'invalid_input': return t.invalidRegistrationData;
+    case 'session_configuration': return t.sessionConfigurationError;
+    case 'database_unavailable': return t.databaseUnavailable;
     default: return t.registrationFailed;
   }
 }

@@ -100,6 +100,8 @@ export const messages = {
     emailAlreadyRegistered: 'Cette adresse courriel est déjà utilisée.',
     invalidRegistrationData: 'Vérifiez les champs : mot de passe de 12 caractères minimum (72 octets maximum) et informations valides.',
     registrationFailed: 'Impossible de créer le compte pour le moment. Réessayez plus tard.',
+    sessionConfigurationError: 'La configuration de session est invalide. Contactez l’administrateur.',
+    databaseUnavailable: 'La base de données est momentanément indisponible. Réessayez dans un instant.',
     loginTitle: 'Connexion TrackCCT',
     loginHint: 'Connectez-vous avec un compte existant.',
 
@@ -287,6 +289,8 @@ export const messages = {
     emailAlreadyRegistered: 'This email address is already in use.',
     invalidRegistrationData: 'Check the fields: password must be at least 12 characters and no more than 72 bytes, and all details must be valid.',
     registrationFailed: 'Unable to create the account right now. Please try again later.',
+    sessionConfigurationError: 'Session signing is misconfigured. Contact the administrator.',
+    databaseUnavailable: 'The database is temporarily unavailable. Please try again shortly.',
     loginTitle: 'TrackCCT sign in',
     loginHint: 'Sign in with an existing account.',
 

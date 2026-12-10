@@ -8,9 +8,15 @@ const DEV_SECRET = 'trackcct-local-preview-only-secret-2026';
 
 type SessionPayload = { sub: string; iat: number; exp: number };
 
+export function isSessionSecretConfigured() {
+  if (process.env.NODE_ENV !== 'production') return true;
+  const configured = process.env.AUTH_SECRET;
+  return Boolean(configured && configured.length >= 32);
+}
+
 function sessionSecret() {
   const configured = process.env.AUTH_SECRET;
-  if (process.env.NODE_ENV === 'production' && (!configured || configured.length < 32)) {
+  if (!isSessionSecretConfigured()) {
     throw new Error('Set AUTH_SECRET to a random value of at least 32 characters in production.');
   }
   return configured || DEV_SECRET;

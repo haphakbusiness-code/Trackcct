@@ -296,10 +296,11 @@ export async function getUserByEmail(email: string) {
   return user ?? null;
 }
 
-export async function createProductionUser(input: { email: string; displayName: string; role: Role; passwordHash: string; countryCodes: string[] }) {
+export async function createProductionUser(input: { id?: string; email: string; displayName: string; role: Role; passwordHash: string; countryCodes: string[] }) {
   if (!hasDatabaseUrl()) throw new Error('A PostgreSQL DATABASE_URL is required to create a production user.');
   return getPrisma().user.create({
     data: {
+      ...(input.id ? { id: input.id } : {}),
       email: input.email.toLowerCase(), displayName: input.displayName, role: input.role, passwordHash: input.passwordHash,
       scopes: { create: [...new Set(input.countryCodes)].map((countryCode) => ({ countryCode: countryCode.toUpperCase() })) },
     },

@@ -4,7 +4,7 @@ import {
   Activity, ArrowUpRight, BadgeCheck, BarChart3, BookOpen,
   CalendarDays, Check, CheckCheck, ChevronDown, ChevronRight, Church, CircleAlert,
   ClipboardCheck, Clock3, Cloud, Download, FileJson2, FileSpreadsheet,
-  FileText, GraduationCap, HandHeart, LayoutDashboard, Leaf,
+  FileText, GraduationCap, HandHeart, LayoutDashboard, Leaf, LogOut,
   LockKeyhole, Menu, MessageCircle, MoreHorizontal, Network, Plus,
   RefreshCw, Search, Send, ShieldCheck, Sprout, UserRound, Users, X,
   type LucideIcon,
@@ -13,7 +13,7 @@ import * as XLSX from '@keep-lts/xlsx';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { addPendingOperation, getLocalTable, localDb, readAllLocalRecords, seedLocalDatabase, type LocalRecord } from '@/db/local';
 import { getMessages } from '@/i18n/messages';
-import { calculateIndicators, isOfficialStatus } from '@/services/metrics';
+import { calculateIndicators, isOfficialStatus, netReachCount } from '@/services/metrics';
 import { canCreate, canEdit, canExport, canRead, canTransition, isRecordInUserScope } from '@/services/permissions';
 import { DEMO_USERS } from '@/data/demo';
 import { COUNTRY_CODES, COUNTRY_NAMES } from '@/data/countries';
@@ -44,7 +44,6 @@ const FORM_FIELDS: Record<EntityType, FormField[]> = {
     { key: 'estimatedMembership', kind: 'number' },
     { key: 'affiliationType', kind: 'select', options: ['denomination', 'network', 'tto', 'none'] },
     { key: 'affiliationId', kind: 'select' },
-    { key: 'affiliationNameSnapshot', kind: 'text' },
     { key: 'ccmpStageReached', kind: 'select', options: ['Listen together', 'Reflect together', 'Plan together', 'Act together', 'Review together'] },
     { key: 'yearBeganEngagement', kind: 'number' },
     { key: 'activeWithTfSupport', kind: 'checkbox' },
@@ -108,13 +107,12 @@ const FORM_FIELDS: Record<EntityType, FormField[]> = {
   reachEntries: [
     { key: 'indicatorType', kind: 'select', options: ['gri2_direct', 'gri3_indirect'], required: true },
     { key: 'churchId', kind: 'select' },
-    { key: 'churchNameSnapshot', kind: 'text' },
-    { key: 'facilitatorSnapshot', kind: 'text' },
+    { key: 'facilitatorId', kind: 'select' },
     { key: 'groupLabel', kind: 'text' },
     { key: 'initiativeLabel', kind: 'text' },
-    { key: 'deduplicationMethod', kind: 'select', options: ['mutually_exclusive', 'verified_overlap'] },
-    { key: 'grossMale', kind: 'number', hint: 'gross' },
-    { key: 'grossFemale', kind: 'number', hint: 'gross' },
+    { key: 'deduplicationMethod', kind: 'select', options: ['mutually_exclusive', 'verified_overlap'], hint: 'dedupe' },
+    { key: 'grossMale', kind: 'number', hint: 'gross', required: true },
+    { key: 'grossFemale', kind: 'number', hint: 'gross', required: true },
     { key: 'overlapMale', kind: 'number', hint: 'overlap' },
     { key: 'overlapFemale', kind: 'number', hint: 'overlap' },
     { key: 'comments', kind: 'textarea', full: true },
@@ -150,7 +148,7 @@ const FORM_FIELDS: Record<EntityType, FormField[]> = {
     { key: 'name', kind: 'text', required: true },
     { key: 'groupType', kind: 'text' },
     { key: 'churchId', kind: 'select' },
-    { key: 'initiativeId', kind: 'text' },
+    { key: 'initiativeId', kind: 'select' },
     { key: 'notes', kind: 'textarea', full: true },
   ],
   initiatives: [
@@ -166,15 +164,15 @@ type ExportKind = 'xlsx' | 'csv' | 'json';
 
 const FIELD_LABEL_KEYS: Record<string, string> = {
   name: 'name', fullName: 'fullName', countryCode: 'country', reportingDate: 'reportingDate', province: 'province', district: 'district', communityName: 'community',
-  locationType: 'locationType', estimatedMembership: 'membership', affiliationType: 'affiliation', affiliationNameSnapshot: 'affiliation', ccmpStageReached: 'ccmpStage', yearBeganEngagement: 'yearBegan',
+  locationType: 'locationType', estimatedMembership: 'membership', affiliationType: 'affiliationType', affiliationId: 'affiliatedOrganisation', affiliationNameSnapshot: 'affiliatedOrganisation', ccmpStageReached: 'ccmpStage', yearBeganEngagement: 'yearBegan',
   activeWithTfSupport: 'tearFunded', catalysedOrInfluencedByTf: 'activity12Months', catalysedByTf: 'activity12Months', directParticipantsCount: 'participants', widerCommunityBeneficiaries: 'participants',
   initiativesSummary: 'initiative', totalMemberChurches: 'churchesCount', activeCctChurches: 'churchesCount', fundedByTearfund: 'tearFunded', selfFundedScaling: 'selfFunded', trackProjectNumber: 'trackProject',
   associatedDenominationsCount: 'denominations', activeDenominationsInCct: 'denominations', activeChurchesInCct: 'churchesCount', level: 'level', region: 'country', annualStudentsCount: 'students',
   cctTrainedStudentsCount: 'participants', churchesReachedByGraduates: 'churchesCount', engagedIntegralMissionOnly: 'activity12Months', teachesCctInCurriculum: 'ccmpStage', gender: 'gender', roleType: 'roleType',
-  affiliatedOrgType: 'affiliation', mobilizedChurchesCount: 'churchesCount', isActiveLast12Months: 'activity12Months', indicatorType: 'indicator', churchNameSnapshot: 'church', facilitatorSnapshot: 'fullName',
-  groupLabel: 'group', initiativeLabel: 'initiative', deduplicationMethod: 'dedupe', grossMale: 'gross', grossFemale: 'gross', overlapMale: 'overlap', overlapFemale: 'overlap', comments: 'comments',
+  affiliatedOrgType: 'affiliationType', mobilizedChurchesCount: 'churchesCount', isActiveLast12Months: 'activity12Months', indicatorType: 'indicator', churchNameSnapshot: 'church', facilitatorSnapshot: 'fullName',
+  groupLabel: 'group', initiativeLabel: 'initiative', deduplicationMethod: 'dedupeMethod', grossMale: 'grossMale', grossFemale: 'grossFemale', overlapMale: 'overlapMale', overlapFemale: 'overlapFemale', comments: 'comments',
   label: 'periodLabel', startDate: 'startDate', endDate: 'endDate', isLocked: 'locked', indicatorKey: 'indicator', value: 'total', male: 'male', female: 'female', unit: 'type', baselineDate: 'date', source: 'type',
-  topic: 'trainingSessions', attendanceMale: 'male', attendanceFemale: 'female', activityType: 'type', churchId: 'church', facilitatorId: 'fullName', description: 'notes', groupType: 'type', initiativeId: 'initiative', notes: 'notes',
+  topic: 'trainingSessions', attendanceMale: 'male', attendanceFemale: 'female', activityType: 'type', churchId: 'church', facilitatorId: 'associatedFacilitator', description: 'notes', groupType: 'type', initiativeId: 'initiative', notes: 'notes',
 };
 
 const NAV_ITEMS: { key: ViewKey; icon: LucideIcon; group: 'workspace' | 'data' | 'management' }[] = [
@@ -223,6 +221,41 @@ function fieldKeyLabel(key: string, locale: Locale) {
   return key.replace(/([A-Z])/g, ' $1').replace(/^./, (letter) => letter.toUpperCase());
 }
 
+function fieldPlaceholder(entity: EntityType, key: string, t: ReturnType<typeof getMessages>) {
+  const examples: Partial<Record<EntityType, Record<string, string>>> = {
+    reachEntries: {
+      groupLabel: t.exampleGroupName,
+      initiativeLabel: t.exampleInitiative,
+      grossMale: '22',
+      grossFemale: '29',
+      overlapMale: '4',
+      overlapFemale: '5',
+      comments: t.exampleReachComment,
+    },
+    participantGroups: {
+      name: t.exampleGroupName,
+      groupType: t.exampleGroupType,
+      notes: t.exampleGroupNotes,
+    },
+    initiatives: {
+      name: t.exampleInitiative,
+      description: t.exampleInitiativeDescription,
+    },
+  };
+  return examples[entity]?.[key];
+}
+
+function indicatorDescription(key: string, t: ReturnType<typeof getMessages>) {
+  const descriptions: Record<string, string> = {
+    gri1: t.gri1Help,
+    gri2: t.gri2Help,
+    gri3: t.gri3Help,
+    gri4: t.gri4Help,
+    gri5: t.gri5Help,
+  };
+  return descriptions[key] ?? '';
+}
+
 function optionLabel(value: string, locale: Locale) {
   const t = getMessages(locale) as Record<string, string>;
   const direct = t[value];
@@ -232,7 +265,7 @@ function optionLabel(value: string, locale: Locale) {
     local_district: { fr: 'District local', en: 'Local district' }, national: { fr: 'National', en: 'National' }, regional: { fr: 'Régional', en: 'Regional' },
     master_trainer: { fr: 'Maître formateur', en: 'Master trainer' }, trainer: { fr: 'Formateur', en: 'Trainer' }, facilitator: { fr: 'Facilitateur', en: 'Facilitator' },
     gri1: { fr: 'GRI 1 · Églises', en: 'GRI 1 · Churches' }, gri2: { fr: 'GRI 2 · Portée directe', en: 'GRI 2 · Direct reach' }, gri3: { fr: 'GRI 3 · Diffusion indirecte', en: 'GRI 3 · Indirect spread' }, gri4: { fr: 'GRI 4 · Dénominations & réseaux', en: 'GRI 4 · Denominations & networks' }, gri5: { fr: 'GRI 5 · Organisations théologiques', en: 'GRI 5 · Theological organisations' },
-    mutually_exclusive: { fr: 'Groupes distincts', en: 'Mutually exclusive groups' }, verified_overlap: { fr: 'Chevauchement vérifié', en: 'Verified overlap' }, gri2_direct: { fr: 'GRI 2 · Directe', en: 'GRI 2 · Direct' }, gri3_indirect: { fr: 'GRI 3 · Indirecte', en: 'GRI 3 · Indirect' },
+    mutually_exclusive: { fr: 'Groupes distincts (sans recoupement)', en: 'Separate groups (no overlap)' }, verified_overlap: { fr: 'Chevauchement vérifié', en: 'Verified overlap' }, gri2_direct: { fr: 'GRI 2 · Directe', en: 'GRI 2 · Direct' }, gri3_indirect: { fr: 'GRI 3 · Indirecte', en: 'GRI 3 · Indirect' },
   };
   return known[value]?.[locale] ?? value.replace(/_/g, ' ');
 }
@@ -246,7 +279,7 @@ function defaultForm(entity: EntityType, user: SessionUser) {
     case 'networks': return { ...shared, name: '', associatedDenominationsCount: 0, activeDenominationsInCct: 0, activeChurchesInCct: 0, fundedByTearfund: false, selfFundedScaling: false };
     case 'theologicalOrgs': return { ...shared, name: '', level: 'local_district', locationType: 'rural', annualStudentsCount: 0, cctTrainedStudentsCount: 0, churchesReachedByGraduates: 0, fundedByTearfund: false, selfFundedScaling: false, engagedIntegralMissionOnly: false, teachesCctInCurriculum: false };
     case 'trainersFacilitators': return { ...shared, fullName: '', gender: 'female', roleType: 'facilitator', mobilizedChurchesCount: 0, activeWithTfSupport: false, catalysedByTf: false, isActiveLast12Months: false };
-    case 'reachEntries': return { ...shared, name: '', churchId: user.assignedChurchIds?.[0] ?? '', indicatorType: 'gri2_direct', grossMale: 0, grossFemale: 0, overlapMale: 0, overlapFemale: 0, male: 0, female: 0, total: 0, deduplicationMethod: 'mutually_exclusive' };
+    case 'reachEntries': return { ...shared, name: '', churchId: user.assignedChurchIds?.[0] ?? '', facilitatorId: '', indicatorType: 'gri2_direct', grossMale: '', grossFemale: '', overlapMale: '', overlapFemale: '', male: 0, female: 0, total: 0, deduplicationMethod: 'mutually_exclusive' };
     case 'reportingPeriods': return { countryCode: user.countryCodes[0] ?? 'KE', label: '', startDate: `${new Date().getFullYear()}-01-01`, endDate: `${new Date().getFullYear()}-12-31`, isLocked: false };
     case 'baselineMetrics': return { countryCode: user.countryCodes[0] ?? 'KE', indicatorKey: 'gri1', value: 0, male: 0, female: 0, unit: 'people', baselineDate: now };
     case 'trainingSessions': return { ...shared, topic: '', attendanceMale: 0, attendanceFemale: 0, total: 0 };
@@ -583,17 +616,23 @@ export default function TrackCctApp() {
     if (entity === 'reachEntries') {
       const grossMale = Number(next.grossMale ?? next.male ?? 0);
       const grossFemale = Number(next.grossFemale ?? next.female ?? 0);
-      const overlapMale = Number(next.overlapMale ?? 0);
-      const overlapFemale = Number(next.overlapFemale ?? 0);
+      const usesVerifiedOverlap = next.deduplicationMethod === 'verified_overlap';
+      const rawOverlapMale = Number(next.overlapMale ?? 0);
+      const rawOverlapFemale = Number(next.overlapFemale ?? 0);
+      const overlapMale = usesVerifiedOverlap ? rawOverlapMale : 0;
+      const overlapFemale = usesVerifiedOverlap ? rawOverlapFemale : 0;
       if ([grossMale, grossFemale, overlapMale, overlapFemale].some((count) => !Number.isInteger(count) || count < 0) || overlapMale > grossMale || overlapFemale > grossFemale) {
         setToast(t.invalidCounts);
         return;
       }
-      next.male = grossMale - overlapMale;
-      next.female = grossFemale - overlapFemale;
+      const deduplicationMethod = usesVerifiedOverlap ? 'verified_overlap' : 'mutually_exclusive';
+      next.male = netReachCount(grossMale, rawOverlapMale, deduplicationMethod);
+      next.female = netReachCount(grossFemale, rawOverlapFemale, deduplicationMethod);
       next.total = Number(next.male) + Number(next.female);
       next.grossMale = grossMale;
       next.grossFemale = grossFemale;
+      next.overlapMale = overlapMale;
+      next.overlapFemale = overlapFemale;
     }
     const locked = periodRecords.some((period) => period.countryCode === next.countryCode && period.isLocked === true && String(next.reportingDate ?? '') >= String(period.startDate) && String(next.reportingDate ?? '') <= String(period.endDate));
     if (locked) {
@@ -851,7 +890,6 @@ export default function TrackCctApp() {
           <div className="profile-mini">
             <div className="avatar">{headerInitial}</div>
             <div style={{ minWidth: 0, flex: 1 }}><div className="person-name">{user.displayName}</div><div className="person-role">{ROLE_LABELS[user.role][locale]}</div></div>
-            <button className="icon-button" type="button" aria-label={t.signOut} title={t.signOut} onClick={toggleRoleLogout} style={{ width: 27, height: 27, background: 'transparent', color: '#c4d1c7', borderColor: '#ffffff20' }}><MoreHorizontal size={15} /></button>
           </div>
         </div>
       </aside>
@@ -873,6 +911,7 @@ export default function TrackCctApp() {
               <button className={locale === 'en' ? 'active' : ''} onClick={() => setLocale('en')} type="button">EN</button>
             </div>
             <button className="sync-button" type="button" disabled={syncing} onClick={() => void syncNow()}><RefreshCw size={13} className={syncing ? 'animate-spin' : ''} /><span>{syncing ? t.syncing : t.syncNow}</span></button>
+            <button className="sign-out-button" type="button" aria-label={t.signOut} title={t.signOut} onClick={toggleRoleLogout}><LogOut size={13} /><span>{t.signOut}</span></button>
           </div>
         </header>
 
@@ -1000,8 +1039,8 @@ function DashboardView(props: {
   const { locale, t, user, records, audits, summary, direct, indirect, male, female, reviewCount, countries, countryFilter, setCountryFilter, periodRecords, periodFilter, setPeriodFilter, preview, setPreview, activePeriod, onNavigate, onQuickAdd, onExport, showExportMenu, onExportKind, canExport, maxReach, totalReach } = props;
   const [showWelcome, setShowWelcome] = useState(true);
   const officialCount = records.filter((record) => isOfficialStatus(record.status) && !['pending', 'syncing', 'conflict'].includes(record.syncStatus ?? 'synced')).length;
-  const directBarHeight = Math.max(12, Math.round((direct / maxReach) * 100));
-  const indirectBarHeight = Math.max(12, Math.round((indirect / maxReach) * 100));
+  const directBarHeight = direct > 0 ? Math.max(8, Math.round((direct / maxReach) * 72)) : 0;
+  const indirectBarHeight = indirect > 0 ? Math.max(8, Math.round((indirect / maxReach) * 72)) : 0;
   const reachGenderTotal = Math.max(male + female, 1);
   const pendingRecords = records.filter((record) => record.status === 'submitted').slice(0, 4);
   const latestAudit = audits.slice(0, 4);
@@ -1034,6 +1073,7 @@ function DashboardView(props: {
             <div className="metric-top"><span className="metric-indicator">{item.key.toUpperCase()}</span>{item.provisional ? <span className="provisional-tag">{t.provisional}</span> : <span className="metric-change"><ArrowUpRight size={10} />{change === null ? (locale === 'fr' ? 'Nouveau' : 'New') : `${Math.abs(change)}%`}</span>}</div>
             <div className="metric-number">{item.total.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-GB')}</div>
             <div className="metric-label">{item.label}</div>
+            <div className="metric-help">{indicatorDescription(item.key, t)}</div>
             <div className="metric-footer"><span>{baseline ? (locale === 'fr' ? 'Référence' : 'Baseline') : t.validated}</span><b>{baseline ? baselineValue.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-GB') : (item.provisional ? '—' : t.allValidated)}</b></div>
           </div>;
         })}
@@ -1044,14 +1084,26 @@ function DashboardView(props: {
           <section className="panel">
             <div className="panel-head"><div><h2 className="panel-title">{t.reachOverview}</h2><p className="panel-caption">{t.reachOverviewHint} · {String(activePeriod?.label ?? t.periodAll)}</p></div><span className="top-chip" style={{ minHeight: 28 }}><CalendarDays size={12} />{activePeriod ? `${dateLabel(activePeriod.startDate, locale)} – ${dateLabel(activePeriod.endDate, locale)}` : t.periodAll}</span></div>
             <div className="reach-summary">
-              <div><div className="reach-total">{totalReach.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-GB')}<small>{locale === 'fr' ? 'participants uniques validés' : 'validated unique participants'}</small></div><div className="gender-stack"><span className="male-bar" style={{ width: `${Math.round((male / reachGenderTotal) * 100)}%` }} /><span className="female-bar" style={{ width: `${Math.round((female / reachGenderTotal) * 100)}%` }} /></div><div className="gender-legend"><span><i className="legend-dot" style={{ background: '#789eb2' }} />{t.male}: {male}</span><span><i className="legend-dot" style={{ background: '#d88e70' }} />{t.female}: {female}</span></div></div>
-              <div className="chart-legend" style={{ alignContent: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}><span><i className="legend-dot" style={{ background: '#a6c3a3' }} />{t.directReach}: {direct}</span><span><i className="legend-dot" style={{ background: '#d6e4d1' }} />{t.indirectSpread}: {indirect}</span></div>
+              <div>
+                <div className="reach-total">{totalReach.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-GB')}<small>{t.reachTotalLabel}</small></div>
+                <div className="gender-stack" role="img" aria-label={t.genderBreakdownHint}><span className="male-bar" style={{ width: `${Math.round((male / reachGenderTotal) * 100)}%` }} /><span className="female-bar" style={{ width: `${Math.round((female / reachGenderTotal) * 100)}%` }} /></div>
+                <div className="gender-legend"><span><i className="legend-dot" style={{ background: '#789eb2' }} />{t.male}: {male}</span><span><i className="legend-dot" style={{ background: '#d88e70' }} />{t.female}: {female}</span></div>
+                <p className="reach-note">{t.reachTotalHint}</p>
+              </div>
             </div>
-            <div className="chart" style={{ minHeight: 102, height: 108, paddingBottom: 18 }}>
-              <div className="chart-col"><div className="chart-bar" style={{ height: `${directBarHeight}%` }} /><div className="chart-bar secondary" style={{ height: `${Math.max(10, Math.round((male / maxReach) * 100))}%` }} /><span className="chart-label">{t.directReach}</span></div>
-              <div className="chart-col"><div className="chart-bar" style={{ height: `${indirectBarHeight}%` }} /><div className="chart-bar secondary" style={{ height: `${Math.max(10, Math.round((female / maxReach) * 100))}%` }} /><span className="chart-label">{t.indirectSpread}</span></div>
+            <div className="chart" role="img" aria-label={t.chartHint}>
+              <div className="chart-col">
+                <span className="chart-value" style={{ bottom: `calc(${directBarHeight}% + 5px)` }}>{direct.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-GB')}</span>
+                <div className="chart-bar" style={{ height: `${directBarHeight}%` }} />
+                <span className="chart-label">{t.directReach}</span>
+              </div>
+              <div className="chart-col">
+                <span className="chart-value" style={{ bottom: `calc(${indirectBarHeight}% + 5px)` }}>{indirect.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-GB')}</span>
+                <div className="chart-bar secondary" style={{ height: `${indirectBarHeight}%` }} />
+                <span className="chart-label">{t.indirectSpread}</span>
+              </div>
             </div>
-            <div className="chart-legend"><span><i className="legend-dot" style={{ background: '#a6c3a3' }} />{locale === 'fr' ? 'Total' : 'Total'}</span><span><i className="legend-dot" style={{ background: '#d6e4d1' }} />{locale === 'fr' ? 'Détail de répartition' : 'Distribution detail'}</span></div>
+            <p className="panel-caption chart-note">{t.chartHint}</p>
           </section>
 
           <section className="panel activity-panel">
@@ -1105,7 +1157,7 @@ function EntityView(props: {
         <div><div className="eyebrow">{locale === 'fr' ? 'DONNÉES TERRAIN' : 'FIELD DATA'}</div><h1 className="page-title">{t[entity]}</h1><p className="page-subtitle">{entityDescription(entity, locale)}</p></div>
         <div className="page-actions">{canExport && <ExportMenu open={showExportMenu} onToggle={onExport} onSelect={onExportKind} t={t} />}{createAllowed && <button type="button" className="primary-button" onClick={onCreate}><Plus size={14} />{t.addRecord}</button>}</div>
       </div>
-      {entity === 'reachEntries' && <div className="alert-strip"><ShieldCheck size={14} />{t.dedupeWarning}</div>}
+      {entity === 'reachEntries' && <div className="guidance-strip"><BookOpen size={14} /><div><strong>{t.indicator}</strong><span>{t.reachEntryPageHint} {t.griDefinitionNote}</span></div></div>}
       {entity === 'reportingPeriods' && <div className="alert-strip"><LockKeyhole size={14} />{locale === 'fr' ? 'Le verrouillage d’une période est réservé au validateur régional et exige un motif.' : 'Locking a reporting period is restricted to regional validators and requires a reason.'}</div>}
       <div className="filter-bar">
         <div className="searchbox"><Search size={14} /><input placeholder={t.search} value={search} onChange={(event) => setSearch(event.target.value)} /></div>
@@ -1168,7 +1220,13 @@ function RecordModal({ entity, record, user, records, locale, t, onClose, onSave
   }, [entity, user.countryCodes]);
 
   function update(key: string, value: unknown) {
-    setValues((current) => ({ ...current, [key]: value }));
+    setValues((current) => ({
+      ...current,
+      [key]: value,
+      ...(entity === 'participantGroups' && key === 'churchId' ? { initiativeId: '' } : {}),
+      ...(entity === 'churches' && key === 'affiliationType' ? { affiliationId: '' } : {}),
+      ...(entity === 'reachEntries' && key === 'deduplicationMethod' && value === 'mutually_exclusive' ? { overlapMale: '', overlapFemale: '' } : {}),
+    }));
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -1176,13 +1234,6 @@ function RecordModal({ entity, record, user, records, locale, t, onClose, onSave
     const parsed: Record<string, unknown> = { ...values };
     for (const field of fields) parsed[field.key] = serializeFormValue(values[field.key], field.kind);
     if (entity === 'reachEntries') {
-      const grossMale = Number(parsed.grossMale ?? 0);
-      const grossFemale = Number(parsed.grossFemale ?? 0);
-      const overlapMale = Number(parsed.overlapMale ?? 0);
-      const overlapFemale = Number(parsed.overlapFemale ?? 0);
-      parsed.male = grossMale - overlapMale;
-      parsed.female = grossFemale - overlapFemale;
-      parsed.total = Number(parsed.male) + Number(parsed.female);
       parsed.name = `${optionLabel(String(parsed.indicatorType), locale)} · ${String(parsed.groupLabel ?? t.group)}`;
     }
     if (entity === 'trainersFacilitators') parsed.name = parsed.fullName;
@@ -1195,12 +1246,16 @@ function RecordModal({ entity, record, user, records, locale, t, onClose, onSave
     if (entity === 'churches') {
       const linkedType = parsed.affiliationType === 'denomination' ? 'denominations' : parsed.affiliationType === 'network' ? 'networks' : parsed.affiliationType === 'tto' ? 'theologicalOrgs' : null;
       const linkedRecord = linkedType ? records.find((item) => item.entityType === linkedType && item.id === parsed.affiliationId) : undefined;
-      if (linkedRecord) parsed.affiliationNameSnapshot = displayName(linkedRecord);
-      if (!linkedType) { parsed.affiliationId = null; parsed.affiliationNameSnapshot = ''; }
+      parsed.affiliationNameSnapshot = linkedRecord ? displayName(linkedRecord) : '';
+      if (!linkedType || !parsed.affiliationId) parsed.affiliationId = null;
     }
-    if (typeof parsed.churchId === 'string' && parsed.churchId) {
+    if (entity === 'reachEntries') {
       const church = records.find((item) => item.entityType === 'churches' && item.id === parsed.churchId);
-      if (church) parsed.churchNameSnapshot = displayName(church);
+      parsed.churchNameSnapshot = church ? displayName(church) : '';
+      const facilitator = records.find((item) => item.entityType === 'trainersFacilitators' && item.id === parsed.facilitatorId);
+      parsed.facilitatorSnapshot = facilitator ? displayName(facilitator) : '';
+      if (!parsed.churchId) parsed.churchId = null;
+      if (!parsed.facilitatorId) parsed.facilitatorId = null;
     }
     onSave(parsed);
   }
@@ -1214,23 +1269,40 @@ function RecordModal({ entity, record, user, records, locale, t, onClose, onSave
             const label = fieldKeyLabel(field.key, locale);
             const value = values[field.key];
             const full = field.full || field.kind === 'textarea';
+            const isOverlapInput = entity === 'reachEntries' && (field.key === 'overlapMale' || field.key === 'overlapFemale');
+            const verifiedOverlap = values.deduplicationMethod === 'verified_overlap';
+            const required = Boolean(field.required || (isOverlapInput && verifiedOverlap));
+            const disabled = isOverlapInput && !verifiedOverlap;
+            const placeholder = fieldPlaceholder(entity, field.key, t);
+            const currentChurchId = String(values.churchId ?? '');
+            const suggestions = entity === 'reachEntries' && field.key === 'groupLabel'
+              ? records.filter((row) => row.entityType === 'participantGroups' && (!currentChurchId || row.churchId === currentChurchId))
+              : entity === 'reachEntries' && field.key === 'initiativeLabel'
+                ? records.filter((row) => row.entityType === 'initiatives' && (!currentChurchId || row.churchId === currentChurchId))
+                : [];
+            const suggestionListId = `field-${field.key}-suggestions`;
             let options: Array<{ value: string; label: string }> = (field.options ?? []).map((option) => ({ value: option, label: optionLabel(option, locale) }));
             if (!field.options && field.key === 'churchId') options = records.filter((row) => row.entityType === 'churches').map((row) => ({ value: row.id, label: displayName(row) }));
             if (!field.options && field.key === 'facilitatorId') options = records.filter((row) => row.entityType === 'trainersFacilitators').map((row) => ({ value: row.id, label: displayName(row) }));
+            if (!field.options && field.key === 'initiativeId') {
+              options = records.filter((row) => row.entityType === 'initiatives' && (!currentChurchId || row.churchId === currentChurchId)).map((row) => ({ value: row.id, label: displayName(row) }));
+            }
             if (!field.options && field.key === 'affiliationId') {
               const linkedType = values.affiliationType === 'denomination' ? 'denominations' : values.affiliationType === 'network' ? 'networks' : values.affiliationType === 'tto' ? 'theologicalOrgs' : null;
               options = linkedType ? records.filter((row) => row.entityType === linkedType).map((row) => ({ value: row.id, label: displayName(row) })) : [];
             }
             return <div key={field.key} className={`form-field ${full ? 'full' : ''}`}>
-              {field.kind === 'checkbox' ? <label className="form-checkbox"><input type="checkbox" checked={Boolean(value)} onChange={(event) => update(field.key, event.target.checked)} />{label}</label> : <><label htmlFor={`field-${field.key}`}>{label}{field.required ? ' *' : ''}</label>
-                {field.kind === 'select' ? <select className="form-select" id={`field-${field.key}`} required={field.required} value={String(value ?? '')} onChange={(event) => update(field.key, event.target.value)}>{!field.required && <option value="">—</option>}{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : field.kind === 'textarea' ? <textarea className="form-textarea" id={`field-${field.key}`} value={String(value ?? '')} onChange={(event) => update(field.key, event.target.value)} /> : <input className="form-input" id={`field-${field.key}`} required={field.required} type={field.kind} min={field.kind === 'number' ? 0 : undefined} step={field.kind === 'number' ? 1 : undefined} value={String(value ?? '')} onChange={(event) => update(field.key, event.target.value)} />}
-                {field.hint && <div className="form-hint">{field.hint === 'gross' ? `${t.gross} · ${t.male}/${t.female}` : field.hint === 'overlap' ? `${t.overlap} · ${t.dedupeWarning}` : t[field.hint as keyof typeof t]}</div>}
-                {entity === 'reachEntries' && (field.key === 'overlapMale' || field.key === 'overlapFemale') && <div className="form-hint">{t.dedupeWarning}</div>}
+              {field.kind === 'checkbox' ? <label className="form-checkbox"><input type="checkbox" checked={Boolean(value)} onChange={(event) => update(field.key, event.target.checked)} />{label}</label> : <><label htmlFor={`field-${field.key}`}>{label}{required ? ' *' : ''}</label>
+                {field.kind === 'select' ? <select className="form-select" id={`field-${field.key}`} required={required} value={String(value ?? '')} onChange={(event) => update(field.key, event.target.value)}>{!required && <option value="">{field.key === 'initiativeId' ? t.selectInitiative : '—'}</option>}{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : field.kind === 'textarea' ? <textarea className="form-textarea" id={`field-${field.key}`} placeholder={placeholder} value={String(value ?? '')} onChange={(event) => update(field.key, event.target.value)} /> : <><input className="form-input" id={`field-${field.key}`} list={suggestions.length ? suggestionListId : undefined} placeholder={placeholder} required={required} disabled={disabled} type={field.kind} min={field.kind === 'number' ? 0 : undefined} step={field.kind === 'number' ? 1 : undefined} value={String(value ?? '')} onChange={(event) => update(field.key, event.target.value)} />{suggestions.length > 0 && <datalist id={suggestionListId}>{suggestions.map((row) => <option key={row.id} value={displayName(row)} />)}</datalist>}</>}
+                {field.hint && <div className="form-hint">{field.hint === 'gross' ? t.grossHint : field.hint === 'overlap' ? (verifiedOverlap ? t.overlapHint : t.overlapOffHint) : field.hint === 'dedupe' ? t.dedupeHint : t[field.hint as keyof typeof t]}</div>}
+                {entity === 'reachEntries' && field.key === 'indicatorType' && <div className="form-hint"><strong>{values.indicatorType === 'gri2_direct' ? t.directReach : t.indirectSpread}:</strong> {values.indicatorType === 'gri2_direct' ? t.gri2Help : t.gri3Help}<br />{t.griDefinitionNote}</div>}
+                {entity === 'reachEntries' && (field.key === 'groupLabel' || field.key === 'initiativeLabel') && <div className="form-hint">{t.existingSuggestionsHint}</div>}
+                {entity === 'participantGroups' && field.key === 'initiativeId' && <div className="form-hint">{t.selectInitiativeHint}</div>}
               </>}
             </div>;
           })}
         </div>
-        {entity === 'reachEntries' && <div className="alert-strip" style={{ marginTop: 14 }}><CircleAlert size={14} /><span>{locale === 'fr' ? `Total unique calculé : hommes ${Math.max(0, Number(values.grossMale ?? 0) - Number(values.overlapMale ?? 0))} · femmes ${Math.max(0, Number(values.grossFemale ?? 0) - Number(values.overlapFemale ?? 0))}` : `Unique total calculated: male ${Math.max(0, Number(values.grossMale ?? 0) - Number(values.overlapMale ?? 0))} · female ${Math.max(0, Number(values.grossFemale ?? 0) - Number(values.overlapFemale ?? 0))}`}</span></div>}
+        {entity === 'reachEntries' && <div className="alert-strip" style={{ marginTop: 14 }}><CircleAlert size={14} /><span>{t.netUnique}: {t.male.toLowerCase()} {Math.max(0, Number(values.grossMale ?? 0) - (values.deduplicationMethod === 'verified_overlap' ? Number(values.overlapMale ?? 0) : 0))} · {t.female.toLowerCase()} {Math.max(0, Number(values.grossFemale ?? 0) - (values.deduplicationMethod === 'verified_overlap' ? Number(values.overlapFemale ?? 0) : 0))}. {t.netCountHint}</span></div>}
         <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>{t.cancel}</button><button type="submit" className="primary-button"><Check size={13} />{t.save}</button></div>
       </form>
     </div>

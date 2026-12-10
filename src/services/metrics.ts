@@ -62,3 +62,9 @@ export function deduplicateReach(gross: number, verifiedOverlap: number) {
   if (verifiedOverlap > gross) throw new Error('Verified overlap cannot be greater than the gross count.');
   return gross - verifiedOverlap;
 }
+
+export type ReachDeduplicationMethod = 'mutually_exclusive' | 'verified_overlap';
+
+export function netReachCount(gross: number, overlap: number, method: ReachDeduplicationMethod) {
+  return deduplicateReach(gross, method === 'verified_overlap' ? overlap : 0);
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateIndicators, deduplicateReach } from '@/services/metrics';
+import { calculateIndicators, deduplicateReach, netReachCount } from '@/services/metrics';
 import type { MetricDataset } from '@/services/metrics';
 
 const data: MetricDataset = {
@@ -41,6 +41,10 @@ describe('GRI summary service', () => {
 describe('verified reach deduplication', () => {
   it('subtracts a verified overlap once from the gross count', () => {
     expect(deduplicateReach(50, 12)).toBe(38);
+  });
+  it('does not subtract overlap when groups are declared mutually exclusive', () => {
+    expect(netReachCount(22, 4, 'mutually_exclusive')).toBe(22);
+    expect(netReachCount(22, 4, 'verified_overlap')).toBe(18);
   });
   it('rejects invalid or larger-than-gross overlaps', () => {
     expect(() => deduplicateReach(10, 11)).toThrow();

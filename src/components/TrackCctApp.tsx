@@ -16,6 +16,7 @@ import { getMessages } from '@/i18n/messages';
 import { calculateIndicators, isOfficialStatus } from '@/services/metrics';
 import { canCreate, canEdit, canExport, canRead, canTransition, isRecordInUserScope } from '@/services/permissions';
 import { DEMO_USERS } from '@/data/demo';
+import { COUNTRY_CODES, COUNTRY_NAMES } from '@/data/countries';
 import { ENTITY_LABELS, ENTITY_TYPES, ROLE_LABELS, STATUS_LABELS, type AuditEntry, type EntityType, type Locale, type Role, type SessionUser, type SyncOperation, type TrackRecord, type ValidationStatus } from '@/types/domain';
 
 const ICONS: Record<EntityType, LucideIcon> = {
@@ -194,7 +195,11 @@ const NAV_ITEMS: { key: ViewKey; icon: LucideIcon; group: 'workspace' | 'data' |
 ];
 
 const STATUS_OPTIONS: ValidationStatus[] = ['draft', 'submitted', 'changes_requested', 'country_validated', 'regional_validated'];
-const COUNTRY_NAMES: Record<string, string> = { KE: 'Kenya', UG: 'Uganda', CD: 'RD Congo', RW: 'Rwanda' };
+
+function countryName(code: string | undefined, locale: Locale) {
+  if (!code) return '—';
+  return COUNTRY_NAMES[code as keyof typeof COUNTRY_NAMES]?.[locale] ?? code;
+}
 
 function initials(name: string) {
   return name.split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase();
@@ -284,6 +289,9 @@ export default function TrackCctApp() {
   const [editingRecord, setEditingRecord] = useState<TrackRecord | null>(null);
   const [toast, setToast] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [registrationAvailable, setRegistrationAvailable] = useState(false);
+  const [registrationError, setRegistrationError] = useState('');
+  const [loginMode, setLoginMode] = useState<'login' | 'register'>('login');
   const [showExportMenu, setShowExportMenu] = useState(false);
 
   const t = getMessages(locale);
@@ -351,10 +359,12 @@ export default function TrackCctApp() {
     (async () => {
       await seedLocalDatabase(process.env.NODE_ENV === 'development');
       let currentUser: SessionUser | null = null;
+      let canRegister = false;
       try {
         const response = await fetch('/api/auth/session', { cache: 'no-store' });
-        const session = await response.json() as { user?: SessionUser | null; demoAvailable?: boolean };
+        const session = await response.json() as { user?: SessionUser | null; demoAvailable?: boolean; registrationAvailable?: boolean };
         currentUser = session.user ?? null;
+        canRegister = Boolean(session.registrationAvailable);
         if (!currentUser && session.demoAvailable) {
           const demoResponse = await fetch('/api/auth/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'field_collector' }) });
           if (demoResponse.ok) currentUser = (await demoResponse.json() as { user: SessionUser }).user;
@@ -366,6 +376,7 @@ export default function TrackCctApp() {
         }
       }
       if (active) {
+        setRegistrationAvailable(canRegister);
         if (currentUser) window.localStorage.setItem('trackcct-offline-user', JSON.stringify(currentUser));
         setUser(currentUser);
         await refreshLocal();
@@ -480,6 +491,36 @@ export default function TrackCctApp() {
       setUser(result.user);
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : t.error);
+    }
+  }
+
+  async function handleRegister(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setRegistrationError('');
+    const form = new FormData(event.currentTarget);
+    try {
+      const response = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          displayName: form.get('displayName'),
+          email: form.get('email'),
+          password: form.get('password'),
+          countryCode: form.get('countryCode'),
+          role: form.get('role'),
+          invitationCode: form.get('invitationCode'),
+        }),
+      });
+      const result = await response.json() as { user?: SessionUser; error?: string };
+      if (!response.ok || !result.user) {
+        setRegistrationError(result.error || 'registration_failed');
+        return;
+      }
+      setLoginError('');
+      setUser(result.user);
+      setLoginMode('login');
+    } catch {
+      setRegistrationError('registration_failed');
     }
   }
 
@@ -763,7 +804,19 @@ export default function TrackCctApp() {
 
   if (!ready) return <div className="login-screen"><div className="login-card"><div className="login-brand"><div className="brand-mark"><Leaf size={20} /></div><div><div className="brand-name">TrackCCT</div><div className="brand-sub">CCT / CCMP · GRI 1–5</div></div></div><p>{t.loading}</p></div></div>;
 
-  if (!user) return <LoginScreen t={t} locale={locale} onSubmit={handleLogin} error={loginError} demoAvailable={process.env.NODE_ENV === 'development'} onDemo={handleRoleSwitch} />;
+  if (!user) return <LoginScreen
+    t={t}
+    locale={locale}
+    onSubmit={handleLogin}
+    error={loginError}
+    demoAvailable={process.env.NODE_ENV === 'development'}
+    onDemo={handleRoleSwitch}
+    registrationAvailable={registrationAvailable}
+    registrationError={registrationError}
+    mode={loginMode}
+    onModeChange={(mode) => { setLoginMode(mode); setLoginError(''); setRegistrationError(''); }}
+    onRegister={handleRegister}
+  />;
 
   const headerInitial = initials(user.displayName);
   const navGroups = ['workspace', 'data', 'management'] as const;
@@ -877,19 +930,57 @@ function downloadBlob(content: BlobPart, name: string, type: string) {
 
 function CheckCircleIcon() { return <Check size={15} />; }
 
-function LoginScreen({ t, locale, onSubmit, error, demoAvailable, onDemo }: { t: ReturnType<typeof getMessages>; locale: Locale; onSubmit: (event: FormEvent<HTMLFormElement>) => void; error: string; demoAvailable: boolean; onDemo: (role: Role) => void }) {
+function registrationErrorMessage(code: string, t: ReturnType<typeof getMessages>) {
+  switch (code) {
+    case 'registration_disabled': return t.registrationDisabled;
+    case 'invalid_invite_code': return t.invalidRegistrationCode;
+    case 'email_exists': return t.emailAlreadyRegistered;
+    case 'invalid_input': return t.invalidRegistrationData;
+    default: return t.registrationFailed;
+  }
+}
+
+function LoginScreen({ t, locale, onSubmit, error, demoAvailable, onDemo, registrationAvailable, registrationError, mode, onModeChange, onRegister }: {
+  t: ReturnType<typeof getMessages>;
+  locale: Locale;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  error: string;
+  demoAvailable: boolean;
+  onDemo: (role: Role) => void;
+  registrationAvailable: boolean;
+  registrationError: string;
+  mode: 'login' | 'register';
+  onModeChange: (mode: 'login' | 'register') => void;
+  onRegister: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const isRegistering = mode === 'register';
   return (
     <div className="login-screen">
-      <form className="login-card" onSubmit={onSubmit}>
+      <form className="login-card" onSubmit={isRegistering ? onRegister : onSubmit}>
         <div className="login-brand"><div className="brand-mark"><Leaf size={21} /></div><div><div className="brand-name">TrackCCT</div><div className="brand-sub">CCT / CCMP · GRI 1–5</div></div></div>
         <div className="eyebrow">OFFLINE-FIRST · FIELD M&E</div>
-        <h1>{t.loginTitle}</h1>
-        <p>{t.loginHint}</p>
-        <div className="form-field"><label htmlFor="login-email">{t.email}</label><input className="form-input" id="login-email" name="email" type="email" required autoComplete="username" /></div>
-        <div className="form-field" style={{ marginTop: 12 }}><label htmlFor="login-password">{t.password}</label><input className="form-input" id="login-password" name="password" type="password" required autoComplete="current-password" /></div>
-        {error && <div className="alert-strip" style={{ marginTop: 13 }}><CircleAlert size={15} />{error}</div>}
-        <div className="login-actions"><div className="lang-toggle"><button className={locale === 'fr' ? 'active' : ''} type="button" onClick={() => { document.documentElement.lang = 'fr'; window.localStorage.setItem('trackcct-locale', 'fr'); window.location.reload(); }}>FR</button><button className={locale === 'en' ? 'active' : ''} type="button" onClick={() => { document.documentElement.lang = 'en'; window.localStorage.setItem('trackcct-locale', 'en'); window.location.reload(); }}>EN</button></div><button className="primary-button" type="submit">{t.signIn}<ChevronRight size={14} /></button></div>
-        {demoAvailable && <div style={{ marginTop: 16, borderTop: '1px solid #edf0ec', paddingTop: 14 }}><div className="form-hint" style={{ marginBottom: 9 }}>{t.roleSwitchHint}</div><div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{Object.values(DEMO_USERS).map((demo) => <button className="secondary-button" style={{ height: 29, fontSize: 8, flex: '1 1 45%' }} key={demo.role} type="button" onClick={() => onDemo(demo.role)}>{ROLE_LABELS[demo.role][locale]}</button>)}</div></div>}
+        <h1>{isRegistering ? t.registrationTitle : t.loginTitle}</h1>
+        <p>{isRegistering ? t.registrationHint : t.loginHint}</p>
+        {isRegistering ? (
+          <>
+            <div className="form-field"><label htmlFor="registration-name">{t.fullName}</label><input className="form-input" id="registration-name" name="displayName" type="text" required minLength={2} maxLength={100} autoComplete="name" /></div>
+            <div className="form-field" style={{ marginTop: 12 }}><label htmlFor="registration-email">{t.email}</label><input className="form-input" id="registration-email" name="email" type="email" required maxLength={254} autoComplete="email" /></div>
+            <div className="form-field" style={{ marginTop: 12 }}><label htmlFor="registration-password">{t.password}</label><input className="form-input" id="registration-password" name="password" type="password" required minLength={12} maxLength={72} autoComplete="new-password" /><div className="form-hint">{t.passwordHint}</div></div>
+            <div className="form-field" style={{ marginTop: 12 }}><label htmlFor="registration-country">{t.country}</label><select className="form-select" id="registration-country" name="countryCode" defaultValue="CD" required>{COUNTRY_CODES.map((code) => <option value={code} key={code}>{countryName(code, locale)}</option>)}</select></div>
+            <div className="form-field" style={{ marginTop: 12 }}><label htmlFor="registration-role">{t.role}</label><select className="form-select" id="registration-role" name="role" defaultValue="field_collector" required>{Object.values(DEMO_USERS).map((demo) => <option key={demo.role} value={demo.role}>{ROLE_LABELS[demo.role][locale]}</option>)}</select></div>
+            <div className="form-field" style={{ marginTop: 12 }}><label htmlFor="registration-code">{t.invitationCode}</label><input className="form-input" id="registration-code" name="invitationCode" type="password" required autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} /></div>
+            {registrationError && <div className="alert-strip" style={{ marginTop: 13 }}><CircleAlert size={15} />{registrationErrorMessage(registrationError, t)}</div>}
+          </>
+        ) : (
+          <>
+            <div className="form-field"><label htmlFor="login-email">{t.email}</label><input className="form-input" id="login-email" name="email" type="email" required autoComplete="username" /></div>
+            <div className="form-field" style={{ marginTop: 12 }}><label htmlFor="login-password">{t.password}</label><input className="form-input" id="login-password" name="password" type="password" required autoComplete="current-password" /></div>
+            {error && <div className="alert-strip" style={{ marginTop: 13 }}><CircleAlert size={15} />{error}</div>}
+          </>
+        )}
+        <div className="login-actions"><div className="lang-toggle"><button className={locale === 'fr' ? 'active' : ''} type="button" onClick={() => { document.documentElement.lang = 'fr'; window.localStorage.setItem('trackcct-locale', 'fr'); window.location.reload(); }}>FR</button><button className={locale === 'en' ? 'active' : ''} type="button" onClick={() => { document.documentElement.lang = 'en'; window.localStorage.setItem('trackcct-locale', 'en'); window.location.reload(); }}>EN</button></div><button className="primary-button" type="submit">{isRegistering ? t.createAccountAction : t.signIn}<ChevronRight size={14} /></button></div>
+        {registrationAvailable && <button className="registration-toggle" type="button" onClick={() => onModeChange(isRegistering ? 'login' : 'register')}>{isRegistering ? t.backToLogin : t.createAccount}</button>}
+        {demoAvailable && !isRegistering && <div style={{ marginTop: 16, borderTop: '1px solid #edf0ec', paddingTop: 14 }}><div className="form-hint" style={{ marginBottom: 9 }}>{t.roleSwitchHint}</div><div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{Object.values(DEMO_USERS).map((demo) => <button className="secondary-button" style={{ height: 29, fontSize: 8, flex: '1 1 45%' }} key={demo.role} type="button" onClick={() => onDemo(demo.role)}>{ROLE_LABELS[demo.role][locale]}</button>)}</div></div>}
       </form>
     </div>
   );
@@ -919,7 +1010,7 @@ function DashboardView(props: {
       <div className="page-head">
         <div><div className="eyebrow">{locale === 'fr' ? 'SUIVI & APPRENTISSAGE' : 'MONITORING & LEARNING'}</div><h1 className="page-title">{t.dashboardTitle}</h1><p className="page-subtitle">{t.dashboardSubtitle}</p></div>
         <div className="page-actions">
-          {countries.length > 1 && <select className="period-select" value={countryFilter || 'all'} onChange={(event) => setCountryFilter(event.target.value)} aria-label={t.countryScope}><option value="all">{t.allCountries}</option>{countries.map((country) => <option value={country} key={country}>{COUNTRY_NAMES[country] ?? country}</option>)}</select>}
+          {countries.length > 1 && <select className="period-select" value={countryFilter || 'all'} onChange={(event) => setCountryFilter(event.target.value)} aria-label={t.countryScope}><option value="all">{t.allCountries}</option>{countries.map((country) => <option value={country} key={country}>{countryName(country, locale)}</option>)}</select>}
           {periodRecords.length > 0 && <select className="period-select" value={periodFilter} onChange={(event) => setPeriodFilter(event.target.value)} aria-label={t.reportingPeriod}>{periodRecords.map((period) => <option key={period.id} value={period.id}>{String(period.label ?? period.name)}</option>)}</select>}
           {canExport && <ExportMenu open={showExportMenu} onToggle={onExport} onSelect={onExportKind} t={t} />}
         </div>
@@ -973,7 +1064,7 @@ function DashboardView(props: {
             <div className="queue-list">
               {pendingRecords.length ? pendingRecords.map((record) => {
                 const Icon = ICONS[record.entityType];
-                return <button type="button" className="queue-row" key={record.id} onClick={() => onNavigate(record.entityType)} style={{ border: 0, background: 'transparent', textAlign: 'left', padding: 0 }}><div className="queue-icon"><Icon size={15} /></div><div className="queue-copy"><strong>{displayName(record)}</strong><small>{ENTITY_LABELS[record.entityType][locale]} · {COUNTRY_NAMES[record.countryCode] ?? record.countryCode}</small></div><ChevronRight size={13} color="#9aa59e" /></button>;
+                return <button type="button" className="queue-row" key={record.id} onClick={() => onNavigate(record.entityType)} style={{ border: 0, background: 'transparent', textAlign: 'left', padding: 0 }}><div className="queue-icon"><Icon size={15} /></div><div className="queue-copy"><strong>{displayName(record)}</strong><small>{ENTITY_LABELS[record.entityType][locale]} · {countryName(record.countryCode, locale)}</small></div><ChevronRight size={13} color="#9aa59e" /></button>;
               }) : <div className="queue-empty">{t.noRecords}</div>}
             </div>
             <button type="button" onClick={() => onNavigate('churches')} className="secondary-button" style={{ width: '100%', justifyContent: 'center', marginTop: 14, height: 31 }}>{t.viewAll}<ChevronRight size={12} /></button>
@@ -1035,7 +1126,7 @@ function EntityView(props: {
             const canLock = entity === 'reportingPeriods' && user.role === 'regional_validator';
             return <tr key={record.id}>
               <td><div className="record-primary"><div className="record-avatar">{initials(name)}</div><div><div>{name}</div><small style={{ color: '#9aa49d', fontSize: 8, display: 'block', marginTop: 3 }}>{sub}</small></div></div></td>
-              <td>{COUNTRY_NAMES[record.countryCode] ?? record.countryCode}</td>
+              <td>{countryName(record.countryCode, locale)}</td>
               <td>{dateLabel(entity === 'reportingPeriods' ? record.startDate : entity === 'baselineMetrics' ? record.baselineDate : record.reportingDate, locale)}</td>
               <td>{optionLabel(typeValue, locale)}</td>
               <td>{status ? <span className={`status-pill status-${status}`}>{STATUS_LABELS[status][locale]}</span> : <span className="status-pill status-country_validated">{record.isLocked ? t.locked : t.unlocked}</span>}</td>
@@ -1063,7 +1154,7 @@ function EntityView(props: {
 function AuditView({ locale, t, logs }: { locale: Locale; t: ReturnType<typeof getMessages>; logs: AuditEntry[] }) {
   return <>
     <div className="page-head"><div><div className="eyebrow">{locale === 'fr' ? 'TRAÇABILITÉ' : 'ACCOUNTABILITY'}</div><h1 className="page-title">{t.auditTrail}</h1><p className="page-subtitle">{t.auditSubtitle}</p></div><span className="top-chip"><ShieldCheck size={13} />{logs.length} {t.records.toLowerCase()}</span></div>
-    <section className="panel table-panel">{logs.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>{t.date}</th><th>{t.actor}</th><th>{t.actions}</th><th>{t.entity}</th><th>{t.country}</th><th>{t.comment}</th></tr></thead><tbody>{logs.map((entry) => <tr key={entry.id}><td>{dateLabel(entry.createdAt, locale)}</td><td><div className="record-primary"><div className="record-avatar">{initials(entry.actorName)}</div>{entry.actorName}</div></td><td><span className="status-pill status-country_validated">{statusActionText(entry.action, locale)}</span></td><td>{ENTITY_LABELS[entry.entityType as EntityType]?.[locale] ?? entry.entityType}</td><td>{COUNTRY_NAMES[entry.countryCode ?? ''] ?? entry.countryCode ?? '—'}</td><td style={{ whiteSpace: 'normal', maxWidth: 270 }}>{entry.comment ?? '—'}</td></tr>)}</tbody></table></div> : <div className="empty-state"><ClipboardCheck size={28} /><strong>{t.noRecords}</strong><small>{t.noRecordsHint}</small></div>}</section>
+    <section className="panel table-panel">{logs.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>{t.date}</th><th>{t.actor}</th><th>{t.actions}</th><th>{t.entity}</th><th>{t.country}</th><th>{t.comment}</th></tr></thead><tbody>{logs.map((entry) => <tr key={entry.id}><td>{dateLabel(entry.createdAt, locale)}</td><td><div className="record-primary"><div className="record-avatar">{initials(entry.actorName)}</div>{entry.actorName}</div></td><td><span className="status-pill status-country_validated">{statusActionText(entry.action, locale)}</span></td><td>{ENTITY_LABELS[entry.entityType as EntityType]?.[locale] ?? entry.entityType}</td><td>{countryName(entry.countryCode, locale)}</td><td style={{ whiteSpace: 'normal', maxWidth: 270 }}>{entry.comment ?? '—'}</td></tr>)}</tbody></table></div> : <div className="empty-state"><ClipboardCheck size={28} /><strong>{t.noRecords}</strong><small>{t.noRecordsHint}</small></div>}</section>
   </>;
 }
 

@@ -199,6 +199,8 @@ a { color: inherit; text-decoration: none; }
 .login-card h1 { color: #213b30; font-size: 22px; margin: 0; }
 .login-card > p { color: #87938b; font-size: 11px; line-height: 1.5; margin: 8px 0 21px; }
 .login-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
+.registration-toggle { display: block; width: 100%; border: 0; padding: 13px 4px 0; background: transparent; color: #54775d; font-size: 10px; font-weight: 700; text-align: center; cursor: pointer; }
+.registration-toggle:hover { color: #31563e; text-decoration: underline; }
 .footer-note { text-align: center; padding: 22px 0 3px; color: #a5aea8; font-size: 8px; }
 .mobile-nav-overlay { display: none; }
 

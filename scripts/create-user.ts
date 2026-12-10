@@ -16,8 +16,8 @@ async function main() {
   const password = process.env.NEW_USER_PASSWORD;
   const countryCodes = (process.env.NEW_USER_COUNTRIES ?? '').split(',').map((value) => value.trim().toUpperCase()).filter(Boolean);
   const churchIds = (process.env.NEW_USER_CHURCH_IDS ?? '').split(',').map((value) => value.trim()).filter(Boolean);
-  if (!email || !displayName || !role || !validRoles.includes(role) || !password || password.length < 12 || countryCodes.length === 0) {
-    throw new Error('Set NEW_USER_EMAIL, NEW_USER_NAME, a valid NEW_USER_ROLE, a 12+ character NEW_USER_PASSWORD, and comma-separated NEW_USER_COUNTRIES.');
+  if (!email || !displayName || !role || !validRoles.includes(role) || !password || password.length < 12 || Buffer.byteLength(password, 'utf8') > 72 || countryCodes.length === 0) {
+    throw new Error('Set NEW_USER_EMAIL, NEW_USER_NAME, a valid NEW_USER_ROLE, a 12+ character NEW_USER_PASSWORD of at most 72 UTF-8 bytes, and comma-separated NEW_USER_COUNTRIES.');
   }
   const passwordHash = await hash(password, 12);
   const user = await prisma.user.create({

@@ -20,9 +20,10 @@ Utiliser **Vercel pour Next.js + un PostgreSQL de test sur Neon**. Vercel peut c
 4. **Configurer les variables dans Vercel → Settings → Environment Variables** (ne les mettez jamais dans GitHub, une URL ou une conversation) :
    - `DATABASE_URL` — URL TLS de la base PostgreSQL de test.
    - `AUTH_SECRET` — secret aléatoire d’au moins 32 caractères. Vous pouvez en créer un localement avec `openssl rand -base64 48`, puis le coller directement dans le gestionnaire de secrets Vercel.
+   - `REGISTRATION_INVITE_CODE` — facultatif : code aléatoire d’au moins 32 caractères pour activer l’inscription protégée depuis le navigateur. Gardez-le privé et retirez cette variable après l’essai; ne l’activez que sur une base de test isolée.
    - Ne définissez pas `NODE_ENV` manuellement; la plateforme choisit l’environnement. La connexion démo par changement de rôle reste désactivée hors développement.
 5. **Redéployer la branche.** Vérifiez que la compilation se termine sans erreur. Le workflow CI GitHub vérifie aussi lint, types, tests, schéma Prisma et build; son résultat apparaît dans l’onglet **Actions**.
-6. **Créer un compte de test** (le sélecteur de rôles de développement n’est volontairement pas actif sur un site public). Dans un clone local de confiance, avec un `.env` ignoré par Git contenant l’URL de la base de test et un secret local, installer les dépendances puis préparer la base et insérer des données fictives :
+6. **Créer un compte de test depuis le navigateur** : après avoir défini `REGISTRATION_INVITE_CODE` et redéployé, ouvrir l’URL du site, choisir **Créer un compte de test**, puis saisir le code, l’adresse courriel, un mot de passe d’au moins 12 caractères (72 octets UTF-8 maximum), le pays et le rôle. Cette inscription crée un vrai compte dans la base utilisée par ce déploiement; le changement de rôle de démonstration reste désactivé hors développement. Utiliser uniquement des données fictives. Pour ajouter les jeux de données synthétiques en local, dans un clone de confiance avec un `.env` ignoré par Git, installer les dépendances et exécuter :
 
    ```bash
    npm ci
@@ -31,7 +32,7 @@ Utiliser **Vercel pour Next.js + un PostgreSQL de test sur Neon**. Vercel peut c
    npm run db:seed
    ```
 
-   Ensuite, définir temporairement dans l’environnement local `NEW_USER_EMAIL`, `NEW_USER_NAME`, `NEW_USER_ROLE`, `NEW_USER_PASSWORD` (12 caractères minimum) et `NEW_USER_COUNTRIES`, puis exécuter `npm run create-user`. Pour voir les données synthétiques du seed, utiliser un compte de test limité aux pays présents dans le seed, par exemple `KE` ou `UG`. Pour essayer les six rôles, créer six comptes fictifs distincts. **Ne pas lancer le seed contre une base réelle ou de production.** Le script refuse les seeds lorsque son propre `NODE_ENV` vaut `production`.
+   Ensuite, définir temporairement dans l’environnement local `NEW_USER_EMAIL`, `NEW_USER_NAME`, `NEW_USER_ROLE`, `NEW_USER_PASSWORD` (12 caractères minimum, 72 octets UTF-8 maximum) et `NEW_USER_COUNTRIES`, puis exécuter `npm run create-user`. Pour voir les données synthétiques du seed, utiliser un compte de test limité aux pays présents dans le seed, par exemple `KE` ou `UG`. Pour essayer les six rôles, créer six comptes fictifs distincts. **Ne pas lancer le seed contre une base réelle ou de production.** Le script refuse les seeds lorsque son propre `NODE_ENV` vaut `production`.
 7. Ouvrir l’URL Preview fournie par Vercel. `/api/health` doit signaler `storage: "postgres"` et `database: "ready"`. Connectez-vous avec le compte de test, vérifiez le périmètre pays et testez la langue, les formulaires, la synchronisation et les exports avec des données fictives.
 
 ### Limites et précautions
@@ -60,9 +61,10 @@ Use **Vercel for Next.js + a dedicated Neon PostgreSQL test database**. Vercel c
 4. **Set environment variables in Vercel → Settings → Environment Variables** (never put them in GitHub, a URL, or chat):
    - `DATABASE_URL` — TLS connection URL for the test PostgreSQL database.
    - `AUTH_SECRET` — a random secret of at least 32 characters. You can generate one locally with `openssl rand -base64 48`, then paste it directly into Vercel's secret manager.
+   - `REGISTRATION_INVITE_CODE` — optional: a random code of at least 32 characters to enable invitation-protected browser sign-up. Keep it private and remove it after the test; enable it only on an isolated test database.
    - Do not set `NODE_ENV` manually; the platform selects it. Development role-switch demo login remains disabled outside development.
 5. **Redeploy the branch.** Confirm the build completes. GitHub Actions also checks lint, types, tests, Prisma schema, and build; view the result in the repository's **Actions** tab.
-6. **Create a test account** (the development role switcher is intentionally unavailable on a public deployment). In a trusted local clone, use a local `.env` ignored by Git containing the test database URL and a local secret, install dependencies, apply migrations, and insert synthetic records:
+6. **Create a test account in the browser**: after setting `REGISTRATION_INVITE_CODE` and redeploying, open the site, choose **Create a test account**, then enter the code, email, a password of at least 12 characters (72 UTF-8 bytes maximum), country, and role. This creates a real account in the database used by that deployment; development demo role switching remains disabled outside development. Use fictional data only. To add synthetic datasets locally, use a trusted clone with a Git-ignored `.env`, install dependencies, and run:
 
    ```bash
    npm ci
@@ -71,7 +73,7 @@ Use **Vercel for Next.js + a dedicated Neon PostgreSQL test database**. Vercel c
    npm run db:seed
    ```
 
-   Then temporarily set `NEW_USER_EMAIL`, `NEW_USER_NAME`, `NEW_USER_ROLE`, `NEW_USER_PASSWORD` (at least 12 characters), and `NEW_USER_COUNTRIES` in the local environment, and run `npm run create-user`. To see the seed's synthetic data, use a test account scoped to countries in the seed, such as `KE` or `UG`. To exercise all six roles, create six distinct fictional accounts. **Never run the seed against real or production data.** The seed script refuses to run when its own `NODE_ENV` is `production`.
+   Then temporarily set `NEW_USER_EMAIL`, `NEW_USER_NAME`, `NEW_USER_ROLE`, `NEW_USER_PASSWORD` (at least 12 characters, at most 72 UTF-8 bytes), and `NEW_USER_COUNTRIES` in the local environment, and run `npm run create-user`. To see the seed's synthetic data, use a test account scoped to countries in the seed, such as `KE` or `UG`. To exercise all six roles, create six distinct fictional accounts. **Never run the seed against real or production data.** The seed script refuses to run when its own `NODE_ENV` is `production`.
 7. Open the Preview URL provided by Vercel. `/api/health` should report `storage: "postgres"` and `database: "ready"`. Sign in with the test account, verify country scope, and test locale, forms, sync, and exports using synthetic data only.
 
 ### Limits and safeguards

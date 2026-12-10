@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUser } from '@/services/auth-server';
-import { isRegistrationInviteConfigured } from '@/services/registration-invite';
+import { isRegistrationEnabled } from '@/services/registration-invite';
 
 export async function GET() {
   try {
@@ -8,7 +8,7 @@ export async function GET() {
     return NextResponse.json({
       user,
       demoAvailable: process.env.NODE_ENV === 'development' && process.env.DEMO_AUTH_ENABLED !== 'false',
-      registrationAvailable: isRegistrationInviteConfigured(),
+      registrationAvailable: isRegistrationEnabled(),
     });
   } catch (error) {
     return NextResponse.json({ user: null, error: error instanceof Error ? error.message : 'Session unavailable.' }, { status: 500 });

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { COUNTRY_CODES } from '@/data/countries';
 import { createProductionUser, getUserByEmail } from '@/services/server-store';
 import { createSessionToken, isSessionSecretConfigured, SESSION_COOKIE, sessionCookieOptions } from '@/services/auth-server';
-import { isRegistrationInviteConfigured, matchesRegistrationInvite } from '@/services/registration-invite';
+import { isRegistrationEnabled, matchesRegistrationInvite } from '@/services/registration-invite';
 import { ROLES } from '@/types/domain';
 
 export const runtime = 'nodejs';
@@ -33,7 +33,7 @@ function safeErrorDetails(error: unknown) {
 
 export async function POST(request: Request) {
   const invitationCode = process.env.REGISTRATION_INVITE_CODE?.trim();
-  if (!isRegistrationInviteConfigured(invitationCode)) {
+  if (!isRegistrationEnabled(process.env.VERCEL_ENV, invitationCode)) {
     return NextResponse.json({ error: 'registration_disabled' }, { status: 403 });
   }
   if (!isSessionSecretConfigured()) {

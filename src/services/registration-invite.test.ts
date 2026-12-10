@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isRegistrationInviteConfigured, matchesRegistrationInvite, MIN_REGISTRATION_INVITE_LENGTH } from './registration-invite';
+import { isRegistrationEnabled, isRegistrationInviteConfigured, matchesRegistrationInvite, MIN_REGISTRATION_INVITE_LENGTH } from './registration-invite';
 
 const inviteCode = 'a'.repeat(MIN_REGISTRATION_INVITE_LENGTH);
 
@@ -8,6 +8,12 @@ describe('registration invite code', () => {
     expect(isRegistrationInviteConfigured(undefined)).toBe(false);
     expect(isRegistrationInviteConfigured('short')).toBe(false);
     expect(isRegistrationInviteConfigured(inviteCode)).toBe(true);
+  });
+
+  it('keeps account creation disabled in production even when an invite code exists', () => {
+    expect(isRegistrationEnabled('production', inviteCode)).toBe(false);
+    expect(isRegistrationEnabled('preview', inviteCode)).toBe(true);
+    expect(isRegistrationEnabled('preview', undefined)).toBe(false);
   });
 
   it('matches the configured code without depending on its raw length', () => {
